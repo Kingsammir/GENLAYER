@@ -1,0 +1,186 @@
+import React, { useState, useMemo } from "react";
+import {
+  TrendingUp,
+  Brain,
+  Calendar,
+  DollarSign,
+  CheckCircle,
+  XCircle,
+  Clock,
+  Search,
+  Sparkles
+} from "lucide-react";
+
+/* -------------------- Utils -------------------- */
+const uid = () => crypto.randomUUID();
+
+const recalcOdds = (yesStake, noStake) => {
+  const total = yesStake + noStake;
+  return {
+    yesPercent: total === 0 ? 50 : Math.round((yesStake / total) * 100),
+    noPercent: total === 0 ? 50 : Math.round((noStake / total) * 100)
+  };
+};
+
+/* -------------------- Components -------------------- */
+const OddsBar = ({ yesPercent, noPercent }) => (
+  <div>
+    <div className="flex justify-between text-sm mb-2">
+      <span className="text-green-400 font-semibold">YES {yesPercent}%</span>
+      <span className="text-red-400 font-semibold">NO {noPercent}%</span>
+    </div>
+    <div className="h-3 bg-slate-700 rounded-full overflow-hidden flex">
+      <div className="bg-gradient-to-r from-green-500 to-green-600" style={{ width: `${yesPercent}%` }} />
+      <div className="bg-gradient-to-r from-red-500 to-red-600" style={{ width: `${noPercent}%` }} />
+    </div>
+  </div>
+);
+
+const MarketCard = ({ market, expanded, onToggle, onBet, onSettle }) => {
+  const expired = new Date(market.deadline) < new Date();
+
+  return (
+    <div
+      className="bg-slate-800/50 rounded-2xl p-6 border border-slate-700/50 hover:border-purple-500/50 transition-all cursor-pointer"
+      onClick={onToggle}
+    >
+      <div className="mb-4">
+        <div className="flex gap-2 mb-2">
+          <span className="px-3 py-1 bg-purple-500/20 text-purple-400 rounded-lg text-sm">{market.category}</span>
+          {market.status === "active" && <span className="px-3 py-1 bg-green-500/20 text-green-400 rounded-lg text-sm flex items-center gap-1"><Clock className="w-4 h-4" />Active</span>}
+          {market.status === "settling" && <span className="px-3 py-1 bg-yellow-500/20 text-yellow-400 rounded-lg text-sm flex items-center gap-1"><Search className="w-4 h-4 animate-pulse" />AI Settling</span>}
+          {market.status === "settled" && <span className="px-3 py-1 bg-blue-500/20 text-blue-400 rounded-lg text-sm flex items-center gap-1"><CheckCircle className="w-4 h-4" />Settled</span>}
+        </div>
+        <h3 className="text-xl font-bold mb-2">{market.question}</h3>
+        <div className="flex gap-6 text-sm text-slate-400">
+          <span className="flex items-center gap-1"><Calendar className="w-4 h-4" />{market.deadline}</span>
+          <span className="flex items-center gap-1"><DollarSign className="w-4 h-4" />{market.totalStaked.toFixed(2)} ETH</span>
+          <span>{market.participants} participants</span>
+        </div>
+      </div>
+
+      <OddsBar yesPercent={market.yesPercent} noPercent={market.noPercent} />
+
+      {expanded && market.status === "active" && (
+        <div className="mt-6 pt-6 border-t border-slate-700">
+          <h4 className="font-semibold mb-4">Place Position</h4>
+          <div className="grid grid-cols-2 gap-4">
+            <button
+              onClick={(e) => { e.stopPropagation(); onBet("yes", 0); }}
+              className="p-4 rounded-xl border border-green-500 bg-green-500/20"
+            >YES</button>
+            <button
+              onClick={(e) => { e.stopPropagation(); onBet("no", 0); }}
+              className="p-4 rounded-xl border border-red-500 bg-red-500/20"
+            >NO</button>
+          </div>
+
+          {expired && (
+            <button
+              onClick={(e) => { e.stopPropagation(); onSettle(); }}
+              className="mt-4 w-full px-6 py-3 bg-gradient-to-r from-blue-600 to-purple-600 rounded-xl font-semibold"
+            >
+              Trigger AI Settlement
+            </button>
+          )}
+        </div>
+      )}
+
+      {market.status === "settled" && market.aiOutcome && (
+        <div className="mt-4 text-sm text-slate-300">
+          AI Outcome: <span className="font-bold uppercase text-purple-400">{market.aiOutcome}</span>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* -------------------- Main -------------------- */
+export default function PredictionMarket() {
+  const [activeTab, setActiveTab] = useState("markets");
+  const [expandedId, setExpandedId] = useState(null);
+
+  const [markets, setMarkets] = useState([
+    {
+      id: uid(),
+      question: "Will Bitcoin reach $150,000 before March 2025?",
+      category: "Crypto",
+      deadline: "2025-03-31",
+      status: "active",
+      yesStake: 74,
+      noStake: 54,
+      participants: 342,
+      totalStaked: 128,
+      ...recalcOdds(74, 54)
+    }
+  ]);
+
+  const totalVolume = useMemo(() => markets.reduce((a, m) => a + m.totalStaked, 0), [markets]);
+
+  const placeBet = (marketId, side, amount = 1) => {
+    setMarkets(prev => prev.map(m => {
+      if (m.id !== marketId) return m;
+
+      const yesStake = side === "yes" ? m.yesStake + amount : m.yesStake;
+      const noStake = side === "no" ? m.noStake + amount : m.noStake;
+      const odds = recalcOdds(yesStake, noStake);
+
+      return {
+        ...m,
+        yesStake,
+        noStake,
+        totalStaked: yesStake + noStake,
+        participants: m.participants + 1,
+        ...odds
+      };
+    }));
+  };
+
+  const settleMarket = (marketId) => {
+    setMarkets(prev => prev.map(m => m.id === marketId ? { ...m, status: "settling" } : m));
+
+    setTimeout(() => {
+      const outcome = Math.random() > 0.5 ? "yes" : "no";
+      setMarkets(prev => prev.map(m => m.id === marketId ? { ...m, status: "settled", aiOutcome: outcome } : m));
+    }, 3000);
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 text-white p-6">
+      <div className="max-w-6xl mx-auto">
+        <header className="mb-8 flex justify-between items-center">
+          <h1 className="text-4xl font-bold bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">
+            GenLayer Prediction Markets
+          </h1>
+          <div className="text-purple-400 font-bold">{totalVolume.toFixed(2)} ETH Volume</div>
+        </header>
+
+        <div className="flex gap-4 mb-6">
+          <button onClick={() => setActiveTab("markets")} className={`px-6 py-3 rounded-xl ${activeTab === "markets" ? "bg-purple-600" : "bg-slate-800"}`}>Markets</button>
+          <button onClick={() => setActiveTab("create")} className={`px-6 py-3 rounded-xl ${activeTab === "create" ? "bg-purple-600" : "bg-slate-800"}`}>Create</button>
+        </div>
+
+        {activeTab === "markets" && (
+          <div className="space-y-6">
+            {markets.map(m => (
+              <MarketCard
+                key={m.id}
+                market={m}
+                expanded={expandedId === m.id}
+                onToggle={() => setExpandedId(expandedId === m.id ? null : m.id)}
+                onBet={(side, amt) => placeBet(m.id, side, amt || 1)}
+                onSettle={() => settleMarket(m.id)}
+              />
+            ))}
+          </div>
+        )}
+
+        {activeTab === "create" && (
+          <div className="bg-slate-800/50 rounded-2xl p-8 border border-slate-700/50 max-w-xl">
+            <p className="text-slate-400">Create-market flow intentionally omitted here — plug into same market model.</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
